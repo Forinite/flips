@@ -1,0 +1,165 @@
+# Builds the installers.
+#   Run by hand (Actions > Build apps > Run workflow) to get test builds as downloads on the run page.
+#   Push a tag such as v1.0.0 to also publish them as a GitHub release.
+name: Build apps
+on:
+  push: { tags: ['v*'] }
+  workflow_dispatch:
+    inputs:
+      ios: { description: Also build the unsigned iPhone and iPad app, type: boolean, default: false }
+permissions: { contents: read }
+jobs:
+  check:
+    uses: ./.github/workflows/ci.yml
+
+  web:
+    needs: check
+    runs-on: ubuntu-latest
+    outputs: { version: '${{ steps.v.outputs.version }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - id: v
+        name: Work out the version
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF_NAME#v}"; else V="$(node -p "require('./package.json').version")"; fi
+          if ! [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "::error::Use a tag like v1.2.3"; exit 1; fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+      - run: npm ci
+        env: { ELECTRON_SKIP_BINARY_DOWNLOAD: 1 }
+      - name: Bundle the optional Magic Cut model
+        run: npm run ai
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with: { name: web-build, path: dist, retention-days: 3 }
+
+  desktop:
+    needs: web
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, name: Windows, flag: --win }
+          - { os: macos-latest, name: macOS, flag: --mac }
+          - { os: ubuntu-latest, name: Linux, flag: --linux }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with: { name: web-build, path: dist }
+      - name: Set version
+        shell: bash
+        run: npm pkg set version="${{ needs.web.outputs.version }}" homepage="https://github.com/$GITHUB_REPOSITORY"
+      - name: Package for ${{ matrix.name }}
+        shell: bash
+        # Signing is used when the secrets exist (see README) and skipped when they don't.
+        run: |
+          [ -n "$WIN_CSC_LINK" ] || unset WIN_CSC_LINK WIN_CSC_KEY_PASSWORD
+          if [ -z "$CSC_LINK" ]; then unset CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; export CSC_IDENTITY_AUTO_DISCOVERY=false; fi
+          npx electron-builder ${{ matrix.flag }} --publish never
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WIN_CSC_LINK: ${{ matrix.name == 'Windows' && secrets.WIN_CSC_LINK || '' }}
+          WIN_CSC_KEY_PASSWORD: ${{ matrix.name == 'Windows' && secrets.WIN_CSC_KEY_PASSWORD || '' }}
+          CSC_LINK: ${{ matrix.name == 'macOS' && secrets.MAC_CSC_LINK || '' }}
+          CSC_KEY_PASSWORD: ${{ matrix.name == 'macOS' && secrets.MAC_CSC_KEY_PASSWORD || '' }}
+          APPLE_ID: ${{ matrix.name == 'macOS' && secrets.APPLE_ID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ matrix.name == 'macOS' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ matrix.name == 'macOS' && secrets.APPLE_TEAM_ID || '' }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FlipBClip-${{ matrix.name }}
+          if-no-files-found: error
+          path: |
+            release/*.exe
+            release/*.dmg
+            release/*.AppImage
+            release/*.deb
+
+  android:
+    needs: web
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - uses: gradle/actions/setup-gradle@v4
+      - run: npm ci
+        env: { ELECTRON_SKIP_BINARY_DOWNLOAD: 1 }
+      - uses: actions/download-artifact@v4
+        with: { name: web-build, path: dist }
+      - run: npx cap sync android
+      - name: Build
+        working-directory: android
+        env:
+          VERSION: ${{ needs.web.outputs.version }}
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          mkdir -p ../release
+          chmod +x gradlew
+          IFS=. read -r A B C <<< "$VERSION"
+          ARGS="-PappVersionName=$VERSION -PappVersionCode=$((A * 10000 + B * 100 + C)) --no-daemon"
+          if [ -n "$KEYSTORE" ]; then
+            echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.jks"
+            export ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/release.jks"
+            ./gradlew assembleRelease bundleRelease $ARGS
+            cp app/build/outputs/apk/release/app-release.apk "../release/FlipBClip-$VERSION-Android.apk"
+            cp app/build/outputs/bundle/release/app-release.aab "../release/FlipBClip-$VERSION-Android-PlayStore.aab"
+          else
+            echo "::notice::No signing key is set up, so this is a test APK. It installs on phones but can't go on Google Play."
+            ./gradlew assembleDebug $ARGS
+            cp app/build/outputs/apk/debug/app-debug.apk "../release/FlipBClip-$VERSION-Android-test.apk"
+          fi
+      - uses: actions/upload-artifact@v4
+        with: { name: FlipBClip-Android, path: release/*, if-no-files-found: error }
+
+  ios:
+    needs: web
+    if: startsWith(github.ref, 'refs/tags/') || inputs.ios
+    runs-on: macos-latest
+    timeout-minutes: 40
+    continue-on-error: true # an iOS problem must not hold back the other apps
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+        env: { ELECTRON_SKIP_BINARY_DOWNLOAD: 1 }
+      - uses: actions/download-artifact@v4
+        with: { name: web-build, path: dist }
+      - run: npx cap sync ios
+      - name: Build without signing
+        env: { VERSION: '${{ needs.web.outputs.version }}' }
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build/ios MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+          mkdir -p Payload release
+          cp -R build/ios/Build/Products/Release-iphoneos/App.app Payload/
+          zip -qry "release/FlipBClip-$VERSION-iOS-unsigned.ipa" Payload
+      - uses: actions/upload-artifact@v4
+        with: { name: FlipBClip-iOS, path: release/*.ipa, if-no-files-found: error }
+
+  release:
+    needs: [web, desktop, android, ios]
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/') && needs.desktop.result == 'success' && needs.android.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: files, pattern: FlipBClip-*, merge-multiple: true }
+      - name: Checksums
+        run: cd files && sha256sum * > SHA256SUMS.txt
+      - name: Publish release
+        run: gh release create "$GITHUB_REF_NAME" files/* --repo "$GITHUB_REPOSITORY" --title "FlipBClip ${{ needs.web.outputs.version }}" --generate-notes
+        env: { GH_TOKEN: '${{ github.token }}' }

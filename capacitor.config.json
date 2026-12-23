@@ -1,0 +1,9 @@
+{
+  "appId": "com.flipbclip.app",
+  "appName": "FlipBClip",
+  "webDir": "dist",
+  "backgroundColor": "#17181b",
+  "android": { "allowMixedContent": false },
+  "ios": { "contentInset": "never" },
+  "plugins": { "StatusBar": { "backgroundColor": "#17181b", "style": "DARK" } }
+}

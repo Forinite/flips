@@ -1,0 +1,54 @@
+import { useEffect, useRef, useState } from 'react'
+import { Brush, Eraser, MousePointerClick, SquareDashed, ZoomIn } from 'lucide-react'
+import * as DB from '../engine/storage'
+import * as E from '../state/editor'
+import { openDialog, toast } from '../state/store'
+import { saveImageAsset } from '../state/assets'
+import { ctx2d, makeCanvas } from '../engine/surface'
+import { aiReady, aiSegment } from '../engine/smartcut'
+import { pickFiles } from '../platform'
+import { Button, Modal, Seg, Slider } from './kit'
+
+type Mode = 'box' | 'point' | 'keep' | 'drop'
+/** Magic Cut: point at or box a subject, refine with a brush, collect several cutouts, then place or save them. */
+export function Cutout({ mediaId }: { mediaId: string }) {
+  const [src, setSrc] = useState<ImageBitmap | null>(null), [name, setName] = useState('Cutout'), [mode, setMode] = useState<Mode>('box'), [size, setSize] = useState(30), [busy, setBusy] = useState(false), [ai, setAi] = useState(false), [cuts, setCuts] = useState<{ id: number; c: OffscreenCanvas; on: boolean }[]>([]), [has, setHas] = useState(false), [msg, setMsg] = useState('Drag a box around the thing you want to cut out.')
+  const cv = useRef<HTMLCanvasElement>(null), mask = useRef<OffscreenCanvas | null>(null), box = useRef<{ x: number; y: number; w: number; h: number } | null>(null), start = useRef<{ x: number; y: number } | null>(null), n = useRef(1)
+  useEffect(() => { void aiReady().then(ok => { setAi(ok); if (ok) { setMode('point'); setMsg('Click the thing you want to cut out.') } }) }, [])
+  useEffect(() => { if (!mediaId) return; const m = E.project()?.media[mediaId]; if (m) { setName(m.name); void E.media.ensure(m).then(l => l?.bitmap && setSrc(l.bitmap)) } }, [mediaId])
+  const pick = () => void pickFiles('image/*', false).then(async ([f]) => { if (!f) return; try { setSrc(await createImageBitmap(f)); setName(f.name.replace(/\.[^.]+$/, '')); mask.current = null; setHas(false) } catch { toast('That picture could not be read.', 'error') } })
+  const W = src?.width ?? 1, H = src?.height ?? 1
+  const draw = () => {
+    const c = cv.current
+    if (!c || !src) return
+    const g = c.getContext('2d')!, k = c.width / W
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.width, c.height); g.drawImage(src, 0, 0, c.width, c.height)
+    if (mask.current) { const v = makeCanvas(c.width, c.height), q = ctx2d(v); q.fillStyle = 'rgba(23,24,27,.72)'; q.fillRect(0, 0, v.width, v.height); q.globalCompositeOperation = 'destination-out'; q.drawImage(mask.current, 0, 0, v.width, v.height); g.drawImage(v, 0, 0) }
+    if (box.current) { const b = box.current; g.strokeStyle = '#7cc4e8'; g.lineWidth = 2; g.setLineDash([6, 4]); g.strokeRect(b.x * k, b.y * k, b.w * k, b.h * k); g.setLineDash([]) }
+  }
+  useEffect(draw, [src, has])
+  const small = () => { const k = Math.min(1, 220 / Math.max(W, H)), c = makeCanvas(Math.round(W * k), Math.round(H * k)), g = ctx2d(c, true); g.imageSmoothingQuality = 'high'; g.drawImage(src!, 0, 0, c.width, c.height); return { c, g, k } }
+  /** Scales a rough mask up and lets it hug the real edges by re-checking colour along the border. */
+  const setMask = (m: ArrayLike<number>, w: number, h: number) => { const c = makeCanvas(w, h), g = ctx2d(c), d = g.createImageData(w, h); for (let i = 0; i < w * h; i++) d.data[i * 4 + 3] = Math.max(0, Math.min(255, m[i] * 255)); g.putImageData(d, 0, 0); const out = makeCanvas(W, H), q = ctx2d(out); q.imageSmoothingQuality = 'high'; const s = W / w; if ('filter' in q && s > 1.5) q.filter = `blur(${s * 0.7}px)`; q.drawImage(c, 0, 0, W, H); const t = q.getImageData(0, 0, W, H); for (let i = 3; i < t.data.length; i += 4) t.data[i] = Math.max(0, Math.min(255, (t.data[i] - 96) * 4)); q.filter = 'none'; q.putImageData(t, 0, 0); mask.current = out; setHas(true); draw() }
+  const auto = async () => {
+    setBusy(true); setMsg('Finding the edges')
+    const { g, k, c } = small(), b = box.current, labels = new Uint8Array(c.width * c.height)
+    const w = new Worker(new URL('../engine/cutout.worker.ts', import.meta.url), { type: 'module' })
+    try { const m = await new Promise<Uint8Array>((ok, no) => { w.onmessage = e => ok(e.data); w.onerror = e => no(new Error(e.message)); w.postMessage({ px: g.getImageData(0, 0, c.width, c.height).data, w: c.width, h: c.height, labels, box: b ? { x: Math.round(b.x * k), y: Math.round(b.y * k), w: Math.round(b.w * k), h: Math.round(b.h * k) } : undefined }) }); setMask(m, c.width, c.height); setMsg(m.some(v => v) ? 'Clean up with Keep and Remove, then add it to your cutouts.' : 'Nothing stood out there. Try a tighter box, or paint with Keep.') } catch { toast('The cutout could not be made from this picture.', 'error') } finally { w.terminate(); setBusy(false) }
+  }
+  const at = (e: React.PointerEvent) => { const r = cv.current!.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H } }
+  const dab = (a: { x: number; y: number }, b: { x: number; y: number }) => { mask.current ??= makeCanvas(W, H); const g = ctx2d(mask.current); g.globalCompositeOperation = mode === 'keep' ? 'source-over' : 'destination-out'; g.lineCap = 'round'; g.lineWidth = size * Math.max(W, H) / 800; g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x + 0.01, b.y); g.stroke(); g.globalCompositeOperation = 'source-over'; draw() }
+  const down = (e: React.PointerEvent) => { if (!src || busy) return; e.currentTarget.setPointerCapture(e.pointerId); const p = at(e); start.current = p; if (mode === 'point') { const { c } = small(), r = aiSegment(c.width ? (() => { const k = Math.min(1, 1024 / Math.max(W, H)), b = makeCanvas(W * k, H * k); ctx2d(b).drawImage(src, 0, 0, b.width, b.height); return b })() : c, p.x / W, p.y / H); if (r) setMask(r.data, r.w, r.h) } else if (mode !== 'box') dab(p, p) }
+  const move = (e: React.PointerEvent) => { if (!start.current || !e.buttons) return; const p = at(e), s = start.current; if (mode === 'box') { box.current = { x: Math.max(0, Math.min(p.x, s.x)), y: Math.max(0, Math.min(p.y, s.y)), w: Math.abs(p.x - s.x), h: Math.abs(p.y - s.y) }; draw() } else if (mode !== 'point') { dab(s, p); start.current = p } }
+  const up = () => { const b = box.current; start.current = null; if (mode === 'box' && b) { if (b.w > 6 && b.h > 6) void auto(); else box.current = null } else if (mode !== 'box') setHas(!!mask.current) }
+  const cutNow = (): OffscreenCanvas | null => { if (!mask.current || !src) return null; const d = ctx2d(mask.current).getImageData(0, 0, W, H).data; let x0 = W, y0 = H, x1 = -1, y1 = -1; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (d[(y * W + x) * 4 + 3] > 8) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y } if (x1 < 0) return null; const c = makeCanvas(x1 - x0 + 1, y1 - y0 + 1), g = ctx2d(c); g.drawImage(src, -x0, -y0); g.globalCompositeOperation = 'destination-in'; g.drawImage(mask.current, -x0, -y0); (c as any).at = { x: x0, y: y0 }; return c }
+  const collect = () => { const c = cutNow(); if (!c) { toast('There is nothing to cut out yet.'); return } setCuts(l => [...l, { id: n.current++, c, on: true }]); mask.current = null; box.current = null; setHas(false); setMsg('Added. Cut out something else, or place what you have.') }
+  const picked = cuts.filter(c => c.on), combined = (): OffscreenCanvas => { if (picked.length === 1) return picked[0].c; const r = picked.map(q => ({ ...(q.c as any).at, w: q.c.width, h: q.c.height })), x = Math.min(...r.map(q => q.x)), y = Math.min(...r.map(q => q.y)), c = makeCanvas(Math.max(...r.map(q => q.x + q.w)) - x, Math.max(...r.map(q => q.y + q.h)) - y), g = ctx2d(c); picked.forEach((q, i) => g.drawImage(q.c, r[i].x - x, r[i].y - y)); return c }
+  const finish = async (where: 'canvas' | 'library', join: boolean) => { const list = join || picked.length < 2 ? [combined()] : picked.map(q => q.c); for (const [i, c] of list.entries()) { const blob = await c.convertToBlob({ type: 'image/png' }), label = list.length > 1 ? `${name} ${i + 1}` : `${name} cutout`; if (where === 'library') await saveImageAsset(blob, label); else { const m = await E.media.add(blob, label, 'image'); await DB.putMedia(m.id, blob); E.placeMedia(m) } } if (where === 'canvas') openDialog(null) }
+  const k = Math.min(1, 900 / Math.max(W, H))
+  return <Modal title="Magic Cut" wide className="cut" onClose={() => openDialog(null)} foot={<><Button onClick={() => openDialog(null)}>Close</Button><Button disabled={!has || busy} onClick={collect}>Add to cutouts</Button><Button disabled={!picked.length} onClick={() => void finish('library', false)}>Save to library</Button>{picked.length > 1 && <Button onClick={() => void finish('canvas', true)}>Combine and place</Button>}<Button primary disabled={!picked.length} onClick={() => void finish('canvas', false)}>Place on canvas</Button></>}>
+    {!src ? <div className="empty center"><p>Choose a picture to cut things out of.</p><Button primary onClick={pick}>Choose a picture</Button></div> : <div className="two cutter"><div className="cut-stage"><canvas ref={cv} width={Math.round(W * k)} height={Math.round(H * k)} onPointerDown={down} onPointerMove={move} onPointerUp={up} aria-label="Picture to cut" />{busy && <span className="spin" />}</div><div>
+      <Seg label="Cutting tool" value={mode} options={[...(ai ? [{ id: 'point' as const, label: 'Point at it', icon: MousePointerClick }] : []), { id: 'box' as const, label: 'Draw a box', icon: SquareDashed }, { id: 'keep' as const, label: 'Keep', icon: Brush }, { id: 'drop' as const, label: 'Remove', icon: Eraser }]} onChange={setMode} /><p className="hint" aria-live="polite">{mode === 'keep' ? 'Paint over parts that should stay.' : mode === 'drop' ? 'Paint over parts that should go.' : msg}</p>{(mode === 'keep' || mode === 'drop') && <Slider label="Brush size" value={size} min={4} max={200} step={1} onChange={setSize} />}
+      <h4>Cutouts</h4>{cuts.length ? <div className="cuts">{cuts.map(q => <button type="button" key={q.id} className={q.on ? 'on' : ''} aria-pressed={q.on} onClick={() => setCuts(l => l.map(z => (z.id === q.id ? { ...z, on: !z.on } : z)))} onContextMenu={e => { e.preventDefault(); setCuts(l => l.filter(z => z.id !== q.id)) }}><CutThumb c={q.c} /></button>)}</div> : <p className="hint">Each piece you add shows up here. Select several to combine them.</p>}<Button onClick={pick}><ZoomIn size={15} /> Use another picture</Button></div></div>}</Modal>
+}
+function CutThumb({ c }: { c: OffscreenCanvas }) { const r = useRef<HTMLCanvasElement>(null); useEffect(() => { const g = r.current!.getContext('2d')!, k = Math.min(72 / c.width, 72 / c.height); g.clearRect(0, 0, 72, 72); g.drawImage(c, (72 - c.width * k) / 2, (72 - c.height * k) / 2, c.width * k, c.height * k) }, [c]); return <canvas ref={r} width={72} height={72} className="checker" /> }

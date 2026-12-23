@@ -1,0 +1,27 @@
+appId: com.flipbclip.app
+productName: FlipBClip
+copyright: FlipBClip
+directories: { output: release, buildResources: build }
+# The interface is already bundled into dist, so no node_modules are shipped.
+files: [dist/**/*, desktop/**/*, package.json, '!node_modules/**/*']
+asar: true
+fileAssociations:
+  - { ext: flipb, name: FlipBClip project, role: Editor, mimeType: application/x-flipbclip }
+artifactName: FlipBClip-${version}-${os}-${arch}.${ext}
+win:
+  target: [{ target: nsis, arch: [x64] }, { target: portable, arch: [x64] }]
+nsis: { oneClick: false, allowToChangeInstallationDirectory: true, createDesktopShortcut: true, artifactName: 'FlipBClip-${version}-Windows-Setup.${ext}' }
+portable: { artifactName: 'FlipBClip-${version}-Windows-Portable.${ext}' }
+mac:
+  target: [{ target: dmg, arch: [universal] }]
+  category: public.app-category.graphics-design
+  artifactName: FlipBClip-${version}-macOS.${ext}
+  extendInfo: { NSMicrophoneUsageDescription: FlipBClip uses the microphone when you record a voice for your animation. }
+linux:
+  target: [AppImage, deb]
+  category: Graphics
+  maintainer: FlipBClip
+  syncDesktopName: true
+  synopsis: Frame-by-frame animation studio
+deb: { recommends: [espeak-ng] }
+publish: null
