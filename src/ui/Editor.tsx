@@ -8,7 +8,7 @@ import { compLength } from '../engine/doc'
 import { Player } from '../engine/player'
 import { pickFiles } from '../platform'
 import { Stage, setStage, stage } from './stage'
-import { RULER, TINT, TimelineView, rowHeight, rows, setTimeline } from './timelineView'
+import { TINT, setSkin, skin, TimelineView, rowHeight, rows, setTimeline } from './timelineView'
 import { Btn, Button, Logo, Num } from './kit'
 import { Dock, OnionProps } from './Panels'
 import { frameMenu, layerMenu } from './menus'
@@ -56,7 +56,7 @@ export function TopBar() {
   )
 }
 
-function StageView() {
+export function StageView() {
   const host = useRef<HTMLDivElement>(null), a = useRef<HTMLCanvasElement>(null), b = useRef<HTMLCanvasElement>(null), z = useStore(s => s.view.z), full = useStore(s => s.fullscreen), [over, setOver] = useState(false)
   useEffect(() => { const s = new Stage(host.current!, a.current!, b.current!); setStage(s); bindView(s); return () => { s.destroy(); setStage(null); bindView(null) } }, [])
   const path = useStore(s => s.path), p = useStore(s => s.project)!
@@ -111,7 +111,7 @@ function Strip() {
     </div>
   )
 }
-function FrameThumb({ frame, w, h, tick, comp }: { frame: number; w: number; h: number; tick: number; comp: any }) {
+export function FrameThumb({ frame, w, h, tick, comp }: { frame: number; w: number; h: number; tick: number; comp: any }) {
   const ref = useRef<HTMLCanvasElement>(null), p = useStore(s => s.project)!
   useEffect(() => {
     if (E.liveEdit.surface) return
@@ -150,7 +150,7 @@ function Heads({ y }: { y: number }) {
 }
 function Timeline() {
   const l = usePrefs(s => s.layout), sync = usePrefs(s => s.syncLayers), snap = usePrefs(s => s.snapping), host = useRef<HTMLDivElement>(null), cv = useRef<HTMLCanvasElement>(null), [y, setY] = useState(0), [add, setAdd] = useState(false), view = useRef<TimelineView | null>(null), p = useStore(s => s.project)!, path = useStore(s => s.path), none = !p.comps[path[path.length - 1].compId].tracks.some(t => t.clips.length)
-  useEffect(() => { const t = new TimelineView(host.current!, cv.current!); t.onScroll = setY; view.current = t; setTimeline(t); return () => { t.destroy(); setTimeline(null) } }, [])
+  useEffect(() => { setSkin(false); const t = new TimelineView(host.current!, cv.current!); t.onScroll = setY; view.current = t; setTimeline(t); return () => { t.destroy(); setTimeline(null) } }, [])
   const act = (f: () => void) => () => { setAdd(false); f() }
   return (
     <footer className="studio" style={{ height: l.timeline }}>
@@ -158,7 +158,7 @@ function Timeline() {
       <div className="bar"><FrameTools /><span className="set"><Btn icon={Scissors} label="Split at playhead" cmd="split" size={16} tip="up" onClick={() => E.splitAt()} /><Btn icon={Group} label="Group" cmd="group" size={16} tip="up" onClick={E.groupSelection} /><Btn icon={Link2} label="Edit all layers together" size={16} on={sync} tip="up" onClick={() => setPrefs({ syncLayers: !sync })} /><Btn icon={Magnet} label="Snapping" size={16} on={snap} tip="up" onClick={() => setPrefs({ snapping: !snap })} /></span>
         <Transport />
         <span className="set"><Btn icon={ZoomOut} label="Show more time" size={16} tip="up" onClick={() => view.current?.zoom(l.ppf / 1.3)} /><Btn icon={ZoomIn} label="Show less time" size={16} tip="up" onClick={() => view.current?.zoom(l.ppf * 1.3)} /><Btn icon={Expand} label="Fit whole animation" size={16} tip="up" onClick={() => view.current?.fit()} /><Btn icon={PictureInPicture2} label="Preview window" cmd="preview" size={16} on={l.preview.open} tip="up" onClick={() => setLayout({ preview: { ...l.preview, open: !l.preview.open } })} /></span></div>
-      <div className="tl"><div className="tl-left" style={{ width: l.heads }}><div className="tl-corner" style={{ height: RULER }}><button type="button" className="add-track" id="add-track" aria-expanded={add} onClick={() => setAdd(!add)}><Plus size={14} /> Add</button>
+      <div className="tl"><div className="tl-left" style={{ width: l.heads }}><div className="tl-corner" style={{ height: skin.ruler }}><button type="button" className="add-track" id="add-track" aria-expanded={add} onClick={() => setAdd(!add)}><Plus size={14} /> Add</button>
         {add && <><div className="veil" onClick={() => setAdd(false)} /><div className="menu up"><button type="button" onClick={act(() => E.addTrack())}><Pencil size={15} />Drawing layer</button><button type="button" onClick={act(addMedia)}><Film size={15} />Image or video</button><button type="button" onClick={act(() => void pickFiles('audio/*,.mp3,.wav,.m4a,.aac').then(f => E.importFiles(f)))}><FileAudio size={15} />Sound</button><button type="button" onClick={act(() => openDialog({ type: 'record' }))}><Mic size={15} />Record voice</button><button type="button" onClick={act(() => openDialog({ type: 'voice' }))}><MessageSquareText size={15} />Voice Maker</button><button type="button" onClick={act(() => { const c = stage!.docAtCenter(); void E.addText(c.x, c.y) })}><Type size={15} />Text</button></div></>}</div><Heads y={y} /></div>
         <div className="tl-canvas" ref={host} onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); if (e.dataTransfer.files.length) { const r = host.current!.getBoundingClientRect(); E.goTo(Math.max(0, Math.floor((e.clientX - r.left + view.current!.sx) / l.ppf))); void E.importFiles([...e.dataTransfer.files]) } }}><canvas ref={cv} id="timeline" aria-label="Timeline" />{none && <p className="empty-note">Draw on the canvas to make your first frame, or press Add to bring in images, video or sound.</p>}</div></div>
     </footer>

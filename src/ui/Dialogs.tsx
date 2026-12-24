@@ -12,12 +12,14 @@ import { TEMPLATES, newFromTemplate } from '../state/templates'
 import { audioCtx } from '../engine/media'
 import { Player } from '../engine/player'
 import { Button, Check, Field, Modal, Num, Pick, Seg, Slider } from './kit'
+import { useMobile } from './mobile/useMobile'
+import { MovieForm, ProjectForm } from './mobile/Forms'
 import { Cutout } from './Cutout'
 import { timecode } from './Editor'
 
 const close = () => openDialog(null)
 export const PRESETS: [string, number, number][] = [['Full HD', 1920, 1080], ['HD', 1280, 720], ['Vertical', 1080, 1920], ['Square', 1080, 1080], ['Large square', 2048, 2048], ['Sprite 512', 512, 512], ['Sprite 256', 256, 256]]
-const RATES = [6, 8, 10, 12, 15, 24, 25, 30, 60]
+export const RATES = [6, 8, 10, 12, 15, 24, 25, 30, 60]
 const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a)
 export const ratio = (w: number, h: number) => { const g = gcd(w, h) || 1, a = w / g, b = h / g; return a > 40 || b > 40 ? `${(w / h).toFixed(2)}:1` : `${a}:${b}` }
 
@@ -84,7 +86,7 @@ function Info({ id }: { id: string }) {
 
 /* ---------- export ---------- */
 const bytes = (n: number) => (n > 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`)
-function ExportDialog() {
+export function ExportDialog() {
   const p = useStore(s => s.project)!, path = useStore(s => s.path), range = useStore(s => s.range), inGroup = path.length > 1, [whole, setWhole] = useState(!range), comp = p.comps[p.rootId], len = compLength(comp), hasSound = useMemo(() => Object.values(p.comps).some(c => c.tracks.some(t => t.clips.some(k => k.kind === 'audio' || (k.kind === 'video' && p.media[k.mediaId!]?.hasAudio)))), [p])
   const [o, setO] = useState<ExportOptions>(() => ({ format: 'mp4', name: p.name, width: p.width, height: p.height, fps: p.fps, from: 0, to: len, quality: 0.75, effort: 'balanced', audio: hasSound, transparent: p.background.transparent, loop: true, colors: 256, columns: Math.min(8, Math.ceil(Math.sqrt(runs(p, comp, plan(p, { from: 0, to: len, fps: p.fps })).length))), padding: 0, order: 'rows', unique: true }))
   const up = (x: Partial<ExportOptions>) => setO(s => ({ ...s, ...x })), k = o.width / p.width, eff = { ...o, from: whole ? 0 : o.from, to: whole ? len : o.to }, frames = plan(p, eff), [size, setSize] = useState<number | null>(null), [job, setJob] = useState<Report | null>(null), abort = useRef<AbortController | null>(null), [done, setDone] = useState<{ name: string; blob: Blob } | null>(null)
@@ -145,6 +147,10 @@ function VoiceMaker() {
 }
 export function Dialogs() {
   const d = useStore((s: State) => s.dialog)
+  const mobile = useMobile()
+  if (mobile && d?.type === 'new') return <ProjectForm />
+  if (mobile && d?.type === 'project') return <ProjectForm edit />
+  if (mobile && d?.type === 'export') return <MovieForm />
   switch (d?.type) {
     case 'new': return <NewProject />
     case 'project': return <ProjectSettings />

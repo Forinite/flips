@@ -8,6 +8,10 @@ import { onKey, onKeyUp } from '../state/shortcuts'
 import { desktop, native } from '../platform'
 import { Home, importProjects } from './Home'
 import { Editor } from './Editor'
+import { ownDragHandles } from './tap'
+import { useMobile } from './mobile/useMobile'
+import { MobileHome } from './mobile/MobileHome'
+import { MobileEditor } from './mobile/MobileEditor'
 import { Dialogs } from './Dialogs'
 import { Button } from './kit'
 
@@ -16,7 +20,7 @@ function Menu() {
   useLayoutEffect(() => { if (!m) return; const r = ref.current!.getBoundingClientRect(); setPos({ x: Math.max(6, Math.min(m.x, innerWidth - r.width - 6)), y: Math.max(6, Math.min(m.y, innerHeight - r.height - 6)) }); ref.current!.querySelector<HTMLElement>('button:not(:disabled)')?.focus() }, [m])
   if (!m) return null
   const go = (d: number) => { const b = [...ref.current!.querySelectorAll<HTMLElement>('button:not(:disabled)')], i = b.indexOf(document.activeElement as HTMLElement); b[(i + d + b.length) % b.length]?.focus() }
-  return <><div className="veil" onPointerDown={() => set({ menu: null })} onContextMenu={e => { e.preventDefault(); set({ menu: null }) }} /><div className="menu" role="menu" ref={ref} style={{ left: pos.x, top: pos.y }} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') set({ menu: null }); if (e.key === 'ArrowDown') { e.preventDefault(); go(1) } if (e.key === 'ArrowUp') { e.preventDefault(); go(-1) } }}>{m.items.map((i, n) => i.sep ? <hr key={n} /> : <button type="button" role="menuitem" key={n} className={i.danger ? 'danger' : ''} disabled={i.disabled} onClick={() => { set({ menu: null }); i.run?.() }}><span className="ck">{i.checked && <Tick size={14} />}</span>{i.label}{i.keys && <kbd>{i.keys}</kbd>}</button>)}</div></>
+  return <><div className="veil" onClick={() => set({ menu: null })} onContextMenu={e => { e.preventDefault(); set({ menu: null }) }} /><div className="menu" role="menu" ref={ref} style={{ left: pos.x, top: pos.y }} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') set({ menu: null }); if (e.key === 'ArrowDown') { e.preventDefault(); go(1) } if (e.key === 'ArrowUp') { e.preventDefault(); go(-1) } }}>{m.items.map((i, n) => i.sep ? <hr key={n} /> : <button type="button" role="menuitem" key={n} className={i.danger ? 'danger' : ''} disabled={i.disabled} onClick={() => { set({ menu: null }); i.run?.() }}><span className="ck">{i.checked && <Tick size={14} />}</span>{i.label}{i.keys && <kbd>{i.keys}</kbd>}</button>)}</div></>
 }
 const STEPS: { at: string; title: string; text: string; ws?: 'classic' | 'studio' }[] = [
   { at: '#stage', title: 'Draw here', text: 'Pick a tool and draw on the page. You can draw past its edges too; only what is on the page gets exported.' },
@@ -28,7 +32,20 @@ const STEPS: { at: string; title: string; text: string; ws?: 'classic' | 'studio
   { at: '.studio', title: 'Studio timeline', text: 'Studio shows every layer, sound and video on one timeline. Drag to move, drag edges to trim, and group clips into scenes.', ws: 'studio' },
   { at: '#export-btn', title: 'Export', text: 'Save a video, GIF, image sequence or sprite sheet. You can reopen this introduction from Help.' },
 ]
+const PHONE: typeof STEPS = [
+  { at: '#stage', title: 'Draw here', text: 'Draw with one finger or a pen. Two fingers move and zoom the page, and a two-finger tap undoes.', ws: 'classic' },
+  { at: '#m-tools', title: 'Tools', text: 'Pick a tool here. The last button holds more of them. Drag the dots to move the bar to the other edge.' },
+  { at: '#m-pal', title: 'Tool options', text: 'Brush, size, opacity and color for the tool in your hand. Drag it by the dots if it is in your way.' },
+  { at: '#m-dock', title: 'Frames', text: 'Slide along your frames, press plus for a new one, and hold a frame for more options. Layers are on the left.' },
+  { at: '#m-play', title: 'Play', text: 'Watch your animation. Onion skin, which shows nearby frames as ghosts, is in the menu at the top right.' },
+  { at: '.m-tl', title: 'Studio timeline', text: 'Studio shows every layer, sound and video. Tap a clip to select it, then drag it or its edge.', ws: 'studio' },
+  { at: '#m-movie', title: 'Make movie', text: 'Save a video, GIF, image sequence or sprite sheet. You can take this tour again from the menu.', ws: 'classic' },
+]
 function Tour() {
+  const mobile = useMobile()
+  return <TourSteps steps={mobile ? PHONE : STEPS} />
+}
+function TourSteps({ steps: STEPS }: { steps: { at: string; title: string; text: string; ws?: 'classic' | 'studio' }[] }) {
   const n = useStore(s => s.tour), [r, setR] = useState<DOMRect | null>(null), s = STEPS[n - 1]
   useEffect(() => { if (!s) return; if (s.ws) setPrefs({ workspace: s.ws }); const f = () => setR(document.querySelector(s.at)?.getBoundingClientRect() ?? null), t = setTimeout(f, 60); addEventListener('resize', f); return () => { clearTimeout(t); removeEventListener('resize', f) } }, [n])
   if (!s) return null
@@ -39,6 +56,9 @@ function Toasts() { const t = useStore(s => s.toasts); return <div className="to
 function Busy() { const b = useStore(s => s.busy); return b && <div className="scrim busy-box"><div role="status"><span className="spin" /><b>{b.label}</b>{b.progress !== null && <div className="progress"><i style={{ width: `${b.progress * 100}%` }} /></div>}{b.cancel && <Button onClick={b.cancel}>Cancel</Button>}</div></div> }
 
 export function App() {
+  const mobile = useMobile()
+  useEffect(() => { document.documentElement.classList.toggle('is-mobile', mobile) }, [mobile])
+  useEffect(ownDragHandles, [])
   const screen = useStore(s => s.screen), scale = usePrefs(s => s.uiScale), name = useStore(s => s.project?.name)
   useEffect(() => { document.documentElement.style.setProperty('--ui', String(scale)) }, [scale])
   useEffect(() => { document.title = name ? `${name} - FlipBClip` : 'FlipBClip'; desktop?.setTitle(document.title) }, [name])
@@ -58,8 +78,8 @@ export function App() {
     addEventListener('keydown', onKey); addEventListener('keyup', onKeyUp); addEventListener('beforeunload', leave); document.addEventListener('visibilitychange', hide); addEventListener('paste', paste); addEventListener('unhandledrejection', err)
     desktop?.onOpenFile((n, d) => void importProjects([new File([d], n)]))
     desktop?.onCloseRequest(async () => { if (get().screen !== 'editor') return true; E.pause(); E.settle(); if (get().save !== 'saved' && !(await E.save())) return false; await DB.setKV('open', null); return true })
-    if (native) void import('@capacitor/app').then(({ App: A }) => A.addListener('backButton', () => { const s = get(); if (s.menu || s.dialog || s.board || s.drawer !== 'none') set({ menu: null, dialog: null, board: false, drawer: 'none' }); else if (s.screen === 'editor') { if (s.path.length > 1) E.closeTo(s.path.length - 2); else void E.closeProject() } else void A.exitApp() }))
+    if (native) void import('@capacitor/app').then(({ App: A }) => A.addListener('backButton', () => { const s = get(); if (s.menu || s.dialog || s.board || s.drawer !== 'none' || s.sheet || s.pop || s.library || s.multi || s.tour) set({ menu: null, dialog: null, board: false, drawer: 'none', sheet: null, pop: null, library: false, multi: false, tour: 0 }); else if (s.screen === 'editor') { if (s.path.length > 1) E.closeTo(s.path.length - 2); else void E.closeProject() } else void A.exitApp() }))
     return () => { removeEventListener('keydown', onKey); removeEventListener('keyup', onKeyUp); removeEventListener('beforeunload', leave); document.removeEventListener('visibilitychange', hide); removeEventListener('paste', paste); removeEventListener('unhandledrejection', err) }
   }, [])
-  return <>{screen === 'home' ? <Home /> : screen === 'editor' ? <Editor /> : <div className="splash" />}<Dialogs /><Menu />{screen === 'editor' && <Tour />}<Busy /><Toasts /></>
+  return <>{screen === 'home' ? (mobile ? <MobileHome /> : <Home />) : screen === 'editor' ? (mobile ? <MobileEditor /> : <Editor />) : <div className="splash" />}<Dialogs /><Menu />{screen === 'editor' && <Tour />}<Busy /><Toasts /></>
 }

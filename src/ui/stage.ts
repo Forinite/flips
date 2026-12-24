@@ -6,6 +6,7 @@ import { Surface, ctx2d, makeCanvas } from '../engine/surface'
 import { RetouchStroke, Stroke } from '../engine/stroke'
 import { floodFill } from '../engine/fill'
 import { SelectOp, selectShape, transformSelection } from '../engine/selection'
+import { ownTouches } from './tap'
 import * as E from '../state/editor'
 import { Tool, get, set, useStore } from '../state/store'
 import { brushById, prefs, setColor, usePrefs } from '../state/prefs'
@@ -49,6 +50,7 @@ export class Stage {
     on('pointerdown', e => this.down(e)); on('pointermove', e => this.move(e)); on('pointerup', e => this.up(e)); on('pointercancel', e => this.up(e, true))
     on('pointerleave', () => { this.hover = null; this.overlay() })
     on('wheel', e => this.wheel(e), { passive: false }); on('contextmenu', e => e.preventDefault()); on('dblclick', e => this.double(e))
+    this.off.push(ownTouches(over, e => this.double(e)))
     const key = (e: KeyboardEvent) => { if (e.code === 'Space') { const typing = /INPUT|TEXTAREA|SELECT/.test((e.target as HTMLElement).tagName); this.space = e.type === 'keydown' && !typing; this.cursor() } }
     window.addEventListener('keydown', key); window.addEventListener('keyup', key)
     this.off.push(() => { ro.disconnect(); window.removeEventListener('keydown', key); window.removeEventListener('keyup', key) })
@@ -83,7 +85,9 @@ export class Stage {
     this.paint()
   }
   get size() { return { w: this.W / this.dpr, h: this.H / this.dpr } }
-  private fitZoom({ w, h } = this.size) { const p = E.project(); return Math.max(0.02, Math.min((w - 48) / p.width, (h - 48) / p.height)) }
+  private fitZoom({ w, h } = this.size) { const p = E.project(); const m = Math.min(w, h) < 520 ? 20 : 48; return Math.max(0.02, Math.min((w - m) / p.width, (h - m) / p.height)) }
+  /** Whether the whole canvas is centred in view, as Fit leaves it. */
+  isFit() { if (!get().project) return true; const z = this.fitZoom(), p = E.project(), v = get().view, { w, h } = this.size; return Math.abs(v.z / z - 1) < 0.01 && Math.abs(v.x - (w - p.width * z) / 2) < 2 && Math.abs(v.y - (h - p.height * z) / 2) < 2 }
   fit() { this.setView(this.fitZoom(), true) }
   private setView(z: number, center: boolean) { const p = E.project(), { w, h } = this.size, v = get().view; set({ view: center ? { z, x: (w - p.width * z) / 2, y: (h - p.height * z) / 2 } : { ...v, z } }) }
   center() { this.setView(get().view.z, true) }

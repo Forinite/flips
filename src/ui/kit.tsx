@@ -53,7 +53,7 @@ export function Seg<T extends string>({ value, options, onChange, label }: { val
 export function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) { return <label className="field"><span>{label}</span>{children}{hint && <small>{hint}</small>}</label> }
 
 export function Modal({ title, children, onClose, foot, wide, className = '' }: { title: string; children: ReactNode; onClose: () => void; foot?: ReactNode; wide?: boolean; className?: string }) {
-  const ref = useRef<HTMLDivElement>(null)
+  const ref = useRef<HTMLDivElement>(null), out = useRef(false)
   useEffect(() => {
     const back = document.activeElement as HTMLElement | null, el = ref.current!
     const first = el.querySelector<HTMLElement>('[data-autofocus]') ?? el.querySelector<HTMLElement>('input,select,textarea,.modal-foot button') ; first?.focus()
@@ -65,7 +65,7 @@ export function Modal({ title, children, onClose, foot, wide, className = '' }: 
     return () => { el.removeEventListener('keydown', key); back?.focus?.() }
   }, [])
   return (
-    <div className="scrim" onPointerDown={e => e.target === e.currentTarget && onClose()}>
+    <div className="scrim" onPointerDown={e => { out.current = e.target === e.currentTarget }} onClick={e => out.current && e.target === e.currentTarget && onClose()}>
       <div className={`modal ${wide ? 'wide' : ''} ${className}`} role="dialog" aria-modal="true" aria-label={title} ref={ref}>
         <header><h2>{title}</h2><button type="button" className="btn" aria-label="Close" onClick={onClose}><X size={18} /></button></header>
         <div className="modal-body">{children}</div>

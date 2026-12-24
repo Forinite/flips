@@ -3,13 +3,16 @@ import { Clip, ID, Track } from '../engine/types'
 import { clipAt, compLength, findClip, mapTracks } from '../engine/doc'
 import * as TL from '../engine/timeline'
 import { PEAKS_PER_SEC } from '../engine/media'
+import { ownTouches } from './tap'
 import * as E from '../state/editor'
 import { get, set, useStore } from '../state/store'
 import { prefs, setLayout, usePrefs } from '../state/prefs'
 import { clipMenu, emptyMenu } from './menus'
 
-export const RULER = 26
-export const rowHeight = (t: Track) => (t.collapsed ? 22 : 42)
+/** Sizes and look. The phone layout switches `touch` on for larger, separate frame cells. */
+export const skin = { touch: false, ruler: 26, row: 42, small: 22 }
+export const setSkin = (touch: boolean) => Object.assign(skin, touch ? { touch, ruler: 44, row: 66, small: 34 } : { touch, ruler: 26, row: 42, small: 22 })
+export const rowHeight = (t: Track) => (t.collapsed ? skin.small : t.kind === 'audio' && skin.touch ? 52 : skin.row)
 export const rows = (): Track[] => { const c = E.comp(); return [...c.tracks.filter(t => t.kind !== 'audio').reverse(), ...c.tracks.filter(t => t.kind === 'audio')] }
 export const TINT: Record<Clip['kind'], [string, string]> = { cel: ['#31404b', '#7cc4e8'], image: ['#3f4430', '#b9c766'], video: ['#3f3850', '#ab93dc'], audio: ['#263f37', '#5fc49a'], group: ['#4b3f28', '#e2b45a'], text: ['#4a3440', '#e08fb1'] }
 
@@ -33,6 +36,7 @@ export class TimelineView {
     const on = (k: string, f: (e: any) => void, o?: AddEventListenerOptions) => { cv.addEventListener(k, f, o); this.off.push(() => cv.removeEventListener(k, f)) }
     on('pointerdown', e => this.down(e)); on('pointermove', e => this.move(e)); on('pointerup', e => this.up(e)); on('pointercancel', e => this.up(e, true))
     on('dblclick', e => this.double(e)); on('contextmenu', e => { e.preventDefault(); this.menu(e.clientX, e.clientY) }); on('wheel', e => this.wheel(e), { passive: false })
+    this.off.push(ownTouches(cv, e => { this.drag = null; this.double(e) }))
     this.off.push(E.onPaint(() => this.paint()))
     this.off.push(useStore.subscribe((s, b) => { if (s.frame !== b.frame && s.playing) { this.follow(); this.paint() } else if (s.project !== b.project || s.frame !== b.frame || s.selClips !== b.selClips || s.active !== b.active || s.path !== b.path || s.range !== b.range) { if (s.path !== b.path) this.sx = 0; if (s.frame !== b.frame && !this.drag) this.follow(); E.repaint() } }))
     this.off.push(usePrefs.subscribe((s, b) => { if (s.layout !== b.layout) E.repaint() }))
@@ -48,7 +52,7 @@ export class TimelineView {
   private X = (f: number) => f * this.ppf - this.sx
   private F = (x: number) => (x + this.sx) / this.ppf
   private follow() { const x = this.X(get().frame); if (x < 0) this.sx = Math.max(0, get().frame * this.ppf - 40); else if (x > this.W - this.ppf - 24) this.sx = get().frame * this.ppf - (get().playing ? 40 : this.W - this.ppf - 40) }
-  scrollY(y: number) { const total = rows().reduce((n, t) => n + rowHeight(t), 0); this.sy = Math.max(0, Math.min(Math.max(0, total - this.H + RULER + 30), y)); this.onScroll(this.sy); this.paint() }
+  scrollY(y: number) { const total = rows().reduce((n, t) => n + rowHeight(t), 0); this.sy = Math.max(0, Math.min(Math.max(0, total - this.H + skin.ruler + 30), y)); this.onScroll(this.sy); this.paint() }
   zoom(ppf: number, atX = this.X(get().frame)) { const f = this.F(atX), n = Math.max(1.5, Math.min(120, ppf)); setLayout({ ppf: n }); this.sx = Math.max(0, f * n - atX); this.paint() }
   fit() { this.sx = 0; this.zoom((this.W - 30) / E.length(), 0) }
 
@@ -59,52 +63,72 @@ export class TimelineView {
     g.setTransform(d, 0, 0, d, 0, 0); g.fillStyle = '#17181b'; g.fillRect(0, 0, W, H)
     g.font = '11px "IBM Plex Sans Variable", sans-serif'; g.textBaseline = 'middle'
     const f0 = Math.max(0, Math.floor(this.F(0))), f1 = Math.ceil(this.F(W)), step = tickStep(ppf, p.fps)
-    let y = RULER - this.sy
-    g.save(); g.beginPath(); g.rect(0, RULER, W, H - RULER); g.clip()
+    let y = skin.ruler - this.sy
+    g.save(); g.beginPath(); g.rect(0, skin.ruler, W, H - skin.ruler); g.clip()
     const list = rows()
     list.forEach((t, i) => {
       const h = rowHeight(t)
-      if (y + h > RULER && y < H) {
-        g.fillStyle = t.id === act?.id ? '#25282d' : t.kind === 'audio' ? '#1a1f1e' : i % 2 ? '#1c1d21' : '#1f2124'; g.fillRect(0, y, W, h)
+      if (y + h > skin.ruler && y < H) {
+        if (skin.touch) { g.fillStyle = t.id === act?.id ? '#26292e' : '#17181b'; g.fillRect(0, y + 1, W, h - 2); if (ppf >= 11 && t.kind !== 'audio') { g.strokeStyle = t.id === act?.id ? '#3d4249' : '#2b2e34'; g.lineWidth = 1; const o = Math.min(3, ppf / 10); for (let f = f0; f <= f1; f++) { g.beginPath(); g.roundRect(this.X(f) + o, y + 5, ppf - 2 * o, h - 10, Math.min(10, ppf / 3)); g.stroke() } } }
+        else { g.fillStyle = t.id === act?.id ? '#25282d' : t.kind === 'audio' ? '#1a1f1e' : i % 2 ? '#1c1d21' : '#1f2124'; g.fillRect(0, y, W, h)
         if (this.ghost.row === t.id) { g.fillStyle = 'rgba(124,196,232,.1)'; g.fillRect(0, y, W, h) }
         g.fillStyle = 'rgba(255,255,255,.045)'
         if (ppf >= 7) for (let f = f0; f <= f1; f++) g.fillRect(Math.round(this.X(f)), y, 1, h)
-        g.fillStyle = 'rgba(255,255,255,.07)'; for (let f = Math.ceil(f0 / step) * step; f <= f1; f += step) g.fillRect(Math.round(this.X(f)), y, 1, h)
+        g.fillStyle = 'rgba(255,255,255,.07)'; for (let f = Math.ceil(f0 / step) * step; f <= f1; f += step) g.fillRect(Math.round(this.X(f)), y, 1, h) }
         if (t.holdLast && t.clips.length) { const e = t.clips[t.clips.length - 1], x0 = this.X(e.start + e.dur), x1 = this.X(len); if (x1 > x0) { g.strokeStyle = 'rgba(124,196,232,.5)'; g.setLineDash([3, 4]); g.beginPath(); g.moveTo(x0 + 3, y + h / 2); g.lineTo(x1, y + h / 2); g.stroke(); g.setLineDash([]) } }
         const a = t.clips
         let lo = 0, hi = a.length
         while (lo < hi) { const m = (lo + hi) >> 1; if (a[m].start + a[m].dur <= f0) lo = m + 1; else hi = m }
         for (let k = lo; k < a.length && a[k].start <= f1; k++) this.clip(t, a[k], y, h, sel.has(a[k].id))
-        g.fillStyle = '#121315'; g.fillRect(0, y + h - 1, W, 1)
+        if (!skin.touch) { g.fillStyle = '#121315'; g.fillRect(0, y + h - 1, W, 1) }
       }
       y += h
     })
     const xe = this.X(len)
-    g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(Math.max(0, xe), RULER, W, H); g.fillStyle = '#4a4e56'; g.fillRect(xe, RULER, 1, H)
-    if (s.range) { g.fillStyle = 'rgba(240,96,77,.07)'; g.fillRect(this.X(s.range[0]), RULER, (s.range[1] - s.range[0]) * ppf, H) }
-    if (this.ghost.line !== undefined) { g.fillStyle = '#7cc4e8'; g.fillRect(this.X(this.ghost.line) - 1, RULER, 2, H) }
+    g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(Math.max(0, xe), skin.ruler, W, H); g.fillStyle = '#4a4e56'; g.fillRect(xe, skin.ruler, 1, H)
+    if (s.range) { g.fillStyle = 'rgba(240,96,77,.07)'; g.fillRect(this.X(s.range[0]), skin.ruler, (s.range[1] - s.range[0]) * ppf, H) }
+    if (this.ghost.line !== undefined) { g.fillStyle = '#7cc4e8'; g.fillRect(this.X(this.ghost.line) - 1, skin.ruler, 2, H) }
     if (this.ghost.box) { const b = this.ghost.box; g.fillStyle = 'rgba(124,196,232,.14)'; g.strokeStyle = '#7cc4e8'; g.fillRect(b.x, b.y, b.w, b.h); g.strokeRect(b.x + 0.5, b.y + 0.5, b.w, b.h) }
     g.restore()
+    if (skin.touch) { this.touchRuler(g, f0, f1, step, xe); return }
     // ruler
-    g.fillStyle = '#212327'; g.fillRect(0, 0, W, RULER)
-    if (s.range) { g.fillStyle = 'rgba(240,96,77,.35)'; g.fillRect(this.X(s.range[0]), RULER - 5, (s.range[1] - s.range[0]) * ppf, 5) }
+    g.fillStyle = '#212327'; g.fillRect(0, 0, W, skin.ruler)
+    if (s.range) { g.fillStyle = 'rgba(240,96,77,.35)'; g.fillRect(this.X(s.range[0]), skin.ruler - 5, (s.range[1] - s.range[0]) * ppf, 5) }
     g.fillStyle = '#9aa0a8'; g.textAlign = 'left'
     for (let f = Math.floor(f0 / step) * step; f <= f1; f += step) { const x = Math.round(this.X(f)); g.fillStyle = '#4a4e56'; g.fillRect(x, 15, 1, 11); g.fillStyle = '#9aa0a8'; g.fillText(String(f + 1), x + 4, 12) }
-    g.fillStyle = '#34373d'; g.fillRect(0, RULER - 1, W, 1)
+    g.fillStyle = '#34373d'; g.fillRect(0, skin.ruler - 1, W, 1)
     // playhead: a frame-wide marker, because a frame is a span and not an instant
     const px = this.X(s.frame), pw = Math.max(2, ppf)
-    g.fillStyle = 'rgba(240,96,77,.16)'; g.fillRect(px, RULER, pw, H)
-    g.fillStyle = '#f0604d'; g.beginPath(); g.roundRect(px, 5, Math.max(9, pw), RULER - 9, 4); g.fill(); g.fillRect(px, RULER - 6, 1.5, H)
+    g.fillStyle = 'rgba(240,96,77,.16)'; g.fillRect(px, skin.ruler, pw, H)
+    g.fillStyle = '#f0604d'; g.beginPath(); g.roundRect(px, 5, Math.max(9, pw), skin.ruler - 9, 4); g.fill(); g.fillRect(px, skin.ruler - 6, 1.5, H)
     if (ppf >= 20) { g.fillStyle = '#1a1b1e'; g.textAlign = 'center'; g.font = '600 11px "IBM Plex Sans Variable", sans-serif'; g.fillText(String(s.frame + 1), px + pw / 2, 14) }
   }
 
+  /** Phone ruler: a numbered chip per frame, or seconds when zoomed out. */
+  private touchRuler(g: CanvasRenderingContext2D, f0: number, f1: number, step: number, xe: number) {
+    const { W, H, ppf } = this, s = get(), p = E.project(), R = skin.ruler, font = '"IBM Plex Sans Variable", sans-serif'
+    g.fillStyle = '#17181b'; g.fillRect(0, 0, W, R); g.textAlign = 'center'
+    const chip = (x: number, w: number, bg: string | null, line: string | null) => { g.beginPath(); g.roundRect(x, 8, w, 27, 8); if (bg) { g.fillStyle = bg; g.fill() } if (line) { g.strokeStyle = line; g.lineWidth = 1; g.stroke() } }
+    if (s.range) { g.fillStyle = 'rgba(240,96,77,.3)'; g.fillRect(this.X(s.range[0]), R - 6, (s.range[1] - s.range[0]) * ppf, 4) }
+    if (ppf >= 28) for (let f = f0; f <= f1; f++) { const used = this.X(f) < xe - 1; chip(this.X(f) + 3, ppf - 6, used ? '#2f3238' : null, used ? null : '#2f3238'); g.fillStyle = used ? '#dfe2e6' : '#7b818a'; g.font = `12px ${font}`; g.fillText(String(f + 1), this.X(f) + ppf / 2, 22) }
+    else {
+      chip(this.X(0), Math.max(10, xe - this.X(0)), '#2f3238', null); g.fillStyle = '#9aa0a8'; g.font = `12px ${font}`
+      const st = [1, 2, 5, 10, 15, 30, 60, 120, 300].find(n => n * p.fps * ppf >= 58) ?? 600
+      if (st * p.fps * ppf < W * 1.5) for (let q = Math.floor(f0 / p.fps / st) * st; q * p.fps <= f1; q += st) { const x = this.X(q * p.fps); g.fillStyle = '#4a4e56'; g.fillRect(x, 30, 1, 8); g.fillStyle = '#a3a9b1'; if (q) g.fillText(`${Math.floor(q / 60)}:${String(q % 60).padStart(2, '0')}`, x, 22) }
+      else for (let f = Math.floor(f0 / step) * step; f <= f1; f += step) g.fillText(String(f + 1), this.X(f) + ppf / 2, 22)
+    }
+    const label = String(s.frame + 1), cx = this.X(s.frame) + ppf / 2, w = Math.max(ppf >= 28 ? ppf - 6 : 0, 20 + label.length * 8)
+    g.fillStyle = '#f0604d'; g.fillRect(cx - 0.75, 34, 1.5, H); g.beginPath(); g.roundRect(cx - w / 2, 8, w, 27, 8); g.fill()
+    g.fillStyle = '#1c0d0a'; g.font = `650 13px ${font}`; g.fillText(label, cx, 22)
+  }
+
   private clip(t: Track, k: Clip, y: number, h: number, sel: boolean) {
-    const g = this.g, p = E.project(), x0 = this.X(k.start), w0 = k.dur * this.ppf, x = Math.max(-8, x0), w = Math.min(this.W + 8, x0 + w0) - x, top = y + 2, ch = h - 5, [bg, fg] = TINT[k.kind]
+    const g = this.g, p = E.project(), x0 = this.X(k.start), w0 = k.dur * this.ppf, x = Math.max(-8, x0), w = Math.min(this.W + 8, x0 + w0) - x, pad = skin.touch ? 5 : 2, top = y + pad, ch = h - (skin.touch ? 10 : 5), rad = skin.touch ? 10 : 4, [bg, fg] = TINT[k.kind]
     if (w < 0.5) return
-    g.save(); g.beginPath(); g.roundRect(x + 0.5, top, Math.max(1, w - 1), ch, Math.min(4, w / 3)); g.fillStyle = bg; g.fill(); g.clip()
+    g.save(); g.beginPath(); g.roundRect(x + 0.5, top, Math.max(1, w - 1), ch, Math.min(rad, w / 3)); g.fillStyle = bg; g.fill(); g.clip()
     g.globalAlpha = k.hidden || !t.visible || k.muted || (k.kind === 'audio' && t.muted) ? 0.35 : 1
-    const tw = Math.min(ch * p.width / p.height, ch * 2.2)
-    const pic = (src: CanvasImageSource, sw: number, sh: number, at: number, max: number) => { const kk = Math.min(tw / sw, ch / sh), dw = sw * kk, dh = sh * kk; if (max < 5) return; g.drawImage(src, 0, 0, sw, sh, at + Math.max(0, (Math.min(tw, max) - dw) / 2), top + (ch - dh) / 2, dw, dh) }
+    const tw = Math.min(ch * p.width / p.height, ch * 2.2, skin.touch ? Math.max(1, w0 - 2) : Infinity)
+    const pic = (src: CanvasImageSource, sw: number, sh: number, at: number, max: number) => { const kk = (skin.touch ? Math.max : Math.min)(tw / sw, ch / sh), dw = sw * kk, dh = sh * kk, dx = (Math.min(tw, max) - dw) / 2; if (max < 5) return; g.drawImage(src, 0, 0, sw, sh, at + (skin.touch ? dx : Math.max(0, dx)), top + (ch - dh) / 2, dw, dh) }
     if (!t.collapsed) {
       if (k.kind === 'cel') {
         g.fillStyle = 'rgba(246,243,236,.92)'; g.fillRect(x0 + 1, top, Math.min(tw, w0 - 2), ch)
@@ -129,17 +153,21 @@ export class TimelineView {
     }
     if (k.kind === 'group' && k.loop === 'loop' && p.comps[k.compId!]) { const l = compLength(p.comps[k.compId!]); g.fillStyle = 'rgba(0,0,0,.45)'; for (let f = l - k.offset; f < k.dur; f += l) g.fillRect(this.X(k.start + f), top, 1.5, ch) }
     const label = k.kind === 'group' ? p.comps[k.compId!]?.name : k.kind === 'text' ? k.text!.value.replace(/\n/g, ' ') : k.kind === 'cel' ? k.name : k.name ?? ''
-    if (label && w0 > 34) { const lx = Math.max(x0, 0) + (t.collapsed || k.kind === 'audio' || k.kind === 'text' ? 6 : tw + 8); g.fillStyle = '#eef0f2'; g.globalAlpha = 0.95; g.textAlign = 'left'; g.fillText(label, lx, k.kind === 'audio' && !t.collapsed ? top + 8 : top + (k.kind === 'cel' ? 8 : t.collapsed ? ch / 2 : 9)) }
+    if (label && w0 > 34) { const lx = Math.max(x0, 0) + (t.collapsed || k.kind === 'audio' || k.kind === 'text' ? (skin.touch && sel ? 22 : 6) : tw + 8); g.fillStyle = '#eef0f2'; g.globalAlpha = 0.95; g.textAlign = 'left'; g.fillText(label, lx, k.kind === 'audio' && !t.collapsed ? top + 8 : top + (k.kind === 'cel' ? 8 : t.collapsed ? ch / 2 : 9)) }
     g.restore()
-    g.lineWidth = sel ? 2 : 1; g.strokeStyle = this.ghost.into === k.id ? '#ffffff' : sel ? '#f3f5f7' : fg + '88'; g.beginPath(); g.roundRect(x + (sel ? 1 : 0.5), top + (sel ? 0.5 : 0), Math.max(1, w - (sel ? 2 : 1)), ch - (sel ? 1 : 0), Math.min(4, w / 3)); g.stroke(); g.lineWidth = 1
-    if (sel && w0 > 16) { g.fillStyle = '#f3f5f7'; g.fillRect(x0 + w0 - 5, top + ch / 2 - 6, 2, 12); if (!TL.isSequence(t)) g.fillRect(x0 + 3, top + ch / 2 - 6, 2, 12) }
+    g.lineWidth = sel ? 2 : 1; g.strokeStyle = this.ghost.into === k.id ? '#ffffff' : sel ? '#f3f5f7' : fg + '88'; g.beginPath(); g.roundRect(x + (sel ? 1 : 0.5), top + (sel ? 0.5 : 0), Math.max(1, w - (sel ? 2 : 1)), ch - (sel ? 1 : 0), Math.min(rad, w / 3)); g.stroke(); g.lineWidth = 1
+    if (sel && skin.touch && w0 > 20) { // big grips: the edge is what a thumb is after
+      const gw = Math.min(16, w0 / 3), grip = (gx: number) => { g.fillStyle = '#f0604d'; g.beginPath(); g.roundRect(gx, top, gw, ch, 7); g.fill(); g.fillStyle = '#1c0d0a'; g.fillRect(gx + gw / 2 - 1, top + ch / 2 - 8, 2, 16) }
+      g.strokeStyle = '#f0604d'; g.lineWidth = 2.5; g.beginPath(); g.roundRect(x + 1, top, Math.max(1, w - 2), ch, Math.min(rad, w / 3)); g.stroke(); g.lineWidth = 1
+      if (w0 > 40) { grip(x0 + w0 - gw); if (!TL.isSequence(t)) grip(x0) }
+    } else if (sel && w0 > 16) { g.fillStyle = '#f3f5f7'; g.fillRect(x0 + w0 - 5, top + ch / 2 - 6, 2, 12); if (!TL.isSequence(t)) g.fillRect(x0 + 3, top + ch / 2 - 6, 2, 12) }
     if (k.celId && w0 > 20 && linked(k)) { g.fillStyle = '#7cc4e8'; g.beginPath(); g.arc(x0 + w0 - 9, top + 7, 2.5, 0, 7); g.fill() }
   }
 
-  private rowAt(y: number): { t: Track; top: number } | null { let a = RULER - this.sy; for (const t of rows()) { const h = rowHeight(t); if (y >= a && y < a + h) return { t, top: a }; a += h } return null }
+  private rowAt(y: number): { t: Track; top: number } | null { let a = skin.ruler - this.sy; for (const t of rows()) { const h = rowHeight(t); if (y >= a && y < a + h) return { t, top: a }; a += h } return null }
   hit(x: number, y: number, touch = false): Hit {
     const f = this.F(x)
-    if (y < RULER) return { kind: 'ruler', frame: Math.max(0, Math.floor(f)) }
+    if (y < skin.ruler) return { kind: 'ruler', frame: Math.max(0, Math.floor(f)) }
     const r = this.rowAt(y), frame = Math.max(0, Math.floor(f))
     if (!r) return { kind: 'empty', track: null, frame }
     const near = touch ? 14 : 6, w = (k: Clip) => k.dur * this.ppf, grab = (k: Clip) => Math.min(near, w(k) / 3)
@@ -178,6 +206,12 @@ export class TimelineView {
       if (e.shiftKey || e.altKey) { const a = h.frame; this.drag = { move: q => { const b = Math.max(0, Math.floor(this.F(q))); set({ range: [Math.min(a, b), Math.max(a, b) + 1] }) }, up: () => {} }; return }
       E.goTo(h.frame, { keep: true, sound: true }); this.drag = { move: q => E.goTo(Math.max(0, Math.floor(this.F(q))), { keep: true, sound: true }), up() {} }; return
     }
+    const tapped = h.kind === 'clip' ? h : null
+    if (touch && tapped && !get().selClips.includes(tapped.clip.id)) { // drag scrolls until something is selected
+      const s = this.sx, v = this.sy; let moved = false
+      this.drag = { move: (a, b) => { if (Math.hypot(a - x, b - y) > 8) { moved = true; clearTimeout(this.hold) } if (moved) { this.sx = Math.max(0, s - a + x); this.scrollY(v - b + y) } }, up: () => { if (moved) return; if (get().multi) { set(q => ({ selClips: [...q.selClips, tapped.clip.id], focus: 'clip' })); return } E.selectClips([tapped.clip.id], tapped.track.id); E.goTo(tapped.frame, { keep: true }) } }
+      return
+    }
     if (h.kind === 'empty') {
       if (h.track) E.setActive(h.track.id)
       if (touch) { const s = this.sx, v = this.sy; let moved = false; this.drag = { move: (a, b) => { if (Math.hypot(a - x, b - y) > 8) { moved = true; clearTimeout(this.hold) } if (moved) { this.sx = Math.max(0, s - a + x); this.scrollY(v - b + y) } }, up: () => { if (!moved) { E.selectClips([]); E.goTo(h.frame) } } }; return }
@@ -188,7 +222,7 @@ export class TimelineView {
           if (!moved && Math.hypot(a - x, b - y) < 4) return
           moved = true
           const bx = { x: Math.min(a, x), y: Math.min(b, y), w: Math.abs(a - x), h: Math.abs(b - y) }; this.ghost = { box: bx }
-          const ids: ID[] = []; let top = RULER - this.sy
+          const ids: ID[] = []; let top = skin.ruler - this.sy
           for (const t of rows()) { const hh = rowHeight(t); if (top < bx.y + bx.h && top + hh > bx.y && !t.locked) for (const k of t.clips) if (this.X(k.start) < bx.x + bx.w && this.X(k.start + k.dur) > bx.x) ids.push(k.id); top += hh }
           set({ selClips: [...new Set([...base, ...ids])], focus: ids.length ? 'clip' : 'track' }); this.paint()
         },
@@ -199,7 +233,7 @@ export class TimelineView {
     this.clipDown(h, x, y, e)
   }
   private clipDown(h: Extract<Hit, { kind: 'clip' }>, x: number, y: number, e: PointerEvent) {
-    const { clip: k, track: t } = h, s = get(), multi = e.ctrlKey || e.metaKey
+    const { clip: k, track: t } = h, s = get(), multi = e.ctrlKey || e.metaKey || s.multi
     if (h.part !== 'body' && !t.locked) {
       E.selectClips([k.id], t.id)
       const ses = E.drag(k.kind === 'cel' ? 'Change frame duration' : 'Trim'), max = E.sourceLeft(k), all = prefs().syncLayers && TL.isSequence(t)

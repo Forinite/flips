@@ -14,6 +14,9 @@ export interface Folder { id: ID; name: string; order: number }
 export type AssetKind = 'drawing' | 'image' | 'audio' | 'palette' | 'brush' | 'group'
 export interface Asset { id: ID; kind: AssetKind; name: string; created: number; blob: Blob | null; thumb: Blob | null; data: any }
 
+/** A finished export kept in the app so it can be watched and shared again. */
+export interface Movie { id: ID; name: string; format: string; blob: Blob; thumb: Blob | null; seconds: number; fps: number; width: number; height: number; created: number }
+
 interface Schema extends DBSchema {
   cards: { key: ID; value: ProjectCard }
   docs: { key: ID; value: StoredDoc }
@@ -23,10 +26,13 @@ interface Schema extends DBSchema {
   folders: { key: ID; value: Folder }
   assets: { key: ID; value: Asset }
   kv: { key: string; value: any }
+  movies: { key: ID; value: Movie }
 }
 let dbp: Promise<IDBPDatabase<Schema>> | null = null
-export const db = () => (dbp ??= openDB<Schema>('flipbclip', 1, {
-  upgrade(d) {
+export const db = () => (dbp ??= openDB<Schema>('flipbclip', 2, {
+  upgrade(d, from) {
+    if (from < 2) d.createObjectStore('movies', { keyPath: 'id' })
+    if (from >= 1) return
     d.createObjectStore('cards', { keyPath: 'id' }); d.createObjectStore('docs', { keyPath: 'id' })
     d.createObjectStore('cels'); d.createObjectStore('media')
     d.createObjectStore('snapshots', { keyPath: 'id' }).createIndex('project', 'projectId')
@@ -44,6 +50,9 @@ export const getMedia = async (id: ID) => (await (await db()).get('media', id)) 
 export const getCel = async (id: ID, rev: string) => (await (await db()).get('cels', `${id}/${rev}`)) ?? null
 export const getKV = async (k: string) => (await db()).get('kv', k)
 export const setKV = async (k: string, v: any) => { await (await db()).put('kv', v, k) }
+export const listMovies = async () => (await (await db()).getAll('movies')).sort((a, b) => b.created - a.created)
+export const putMovie = async (m: Movie) => { await (await db()).put('movies', m) }
+export const deleteMovie = async (id: ID) => { await (await db()).delete('movies', id) }
 export const listAssets = async () => (await (await db()).getAll('assets')).sort((a, b) => b.created - a.created)
 export const putAsset = async (a: Asset) => { await (await db()).put('assets', a) }
 export const deleteAsset = async (id: ID) => { await (await db()).delete('assets', id) }

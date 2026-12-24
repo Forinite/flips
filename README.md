@@ -46,7 +46,8 @@ npm run test:e2e   # full workflows in Chrome (run a build first; needs ffmpeg a
 | --- | --- |
 | `src/engine` | Document model, timeline editing, brushes, fill, compositing, audio, video, playback, storage. No interface code. |
 | `src/state` | The editor's operations, undo history, shortcuts, library, templates |
-| `src/ui` | Screens, panels, the drawing stage and the timeline |
+| `src/ui` | Desktop screens, panels, the drawing stage and the timeline |
+| `src/ui/mobile` | Phone and tablet screens. Same engine and operations, separate layout. |
 | `src/export` | MP4, WebM, GIF, PNG sequence, sprite sheet and `.flipb` project files |
 | `desktop` | Electron shell |
 | `android`, `ios` | Capacitor projects. `SpeechFilePlugin.java` gives Voice Maker the phone's own voices. |
@@ -62,6 +63,8 @@ A few rules the code relies on:
 
 ## Good to know
 
+- The phone layout is used in the Android and iOS apps, and in browser windows narrower than 700 pixels. In **Explore** and **Learn**, the dashed boxes are reserved space with nothing behind them yet (`src/ui/mobile/MobileHome.tsx`).
+- Videos and GIFs made on a phone are also kept under **Movies**, and take storage until they are deleted there.
 - Projects are stored on the device. Uninstalling the app or clearing its data deletes them. Use **Export project file** for backups and for moving work between phone and computer.
 - **Magic Cut** works offline by outlining a box. The build also tries to bundle Google's MediaPipe model, which adds "point at it". If that download fails, the build carries on without it.
 - **Voice Maker** uses the voices installed on the computer or Android phone. Linux needs `espeak-ng`. It isn't available on iOS; recording is.
@@ -69,4 +72,3 @@ A few rules the code relies on:
 ## Third-party software
 
 React, Zustand, Vite, Electron, Capacitor, lucide, fflate, gifenc, idb and h264-mp4-encoder (MIT or ISC); Mediabunny (MPL-2.0) and its AAC encoder, which contains FFmpeg code (LGPL); MediaPipe (Apache-2.0); IBM Plex, Merriweather, Oswald, Bangers, Caveat, Pacifico, Special Elite and Press Start 2P fonts (open font licences). Check their terms before you sell the app.
-"# flips" 

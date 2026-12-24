@@ -19,11 +19,11 @@ export interface Prefs {
   loop: boolean; rate: number; scrubAudio: boolean
   syncLayers: boolean; snapping: boolean
   autosave: number; penOnly: boolean; uiScale: number; dimOutside: number
-  layout: { side: number; timeline: number; swap: boolean; sideOpen: boolean; order: SectionId[]; closed: SectionId[]; heads: number; ppf: number; preview: { open: boolean; x: number; y: number; w: number } }
+  layout: { side: number; timeline: number; swap: boolean; sideOpen: boolean; order: SectionId[]; closed: SectionId[]; heads: number; ppf: number; preview: { open: boolean; x: number; y: number; w: number }; phone: { strip: 'start' | 'end'; pal: 'start' | 'end'; palY: number; mini: boolean; miniX: number; miniY: number; details: boolean } }
   shortcuts: Record<string, string>
-  toured: boolean; view: 'grid' | 'list'; sort: 'modified' | 'name' | 'created'
+  toured: boolean; view: 'grid' | 'list'; sort: 'modified' | 'name' | 'created' | 'opened'
 }
-export const defaultLayout: Prefs['layout'] = { side: 284, timeline: 286, swap: false, sideOpen: true, order: ['tool', 'color', 'selection', 'layers', 'project'], closed: ['project'], heads: 208, ppf: 22, preview: { open: false, x: 80, y: 80, w: 320 } }
+export const defaultLayout: Prefs['layout'] = { side: 284, timeline: 286, swap: false, sideOpen: true, order: ['tool', 'color', 'selection', 'layers', 'project'], closed: ['project'], heads: 208, ppf: 22, preview: { open: false, x: 80, y: 80, w: 320 }, phone: { strip: 'start', pal: 'end', palY: 0.5, mini: true, miniX: 1, miniY: 1, details: true } }
 export const PRESET_PALETTES = [
   { id: 'studio', name: 'Studio basics', colors: ['#16181d', '#4a4f5a', '#9aa0ab', '#f6f3ec', '#c8372d', '#ef7d3a', '#f4c542', '#7bb661', '#2f7f6d', '#3f7fbf', '#28407c', '#7a4fa3', '#d977a5', '#8a5a3b'] },
   { id: 'skin', name: 'Skin and hair', colors: ['#fbe3d0', '#f3c6a5', '#dfa27a', '#b9774f', '#8b5233', '#5c3421', '#3a2016', '#1d120e', '#e8c274', '#b26a2e', '#6e2c1c', '#c9c4bd'] },

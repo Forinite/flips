@@ -45,6 +45,10 @@
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <!-- Needed on Android 11+ to see the installed text-to-speech engines. -->
     <queries>
+        <!-- The camera app, for photographing a background. -->
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>

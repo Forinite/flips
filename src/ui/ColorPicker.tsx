@@ -21,7 +21,7 @@ function Wheel({ hsv, onChange, onDone }: { hsv: [number, number, number]; onCha
     g.clearRect(0, 0, N, N)
     const c = g.createConicGradient(-Math.PI / 2, R, R)
     for (let i = 0; i <= 12; i++) c.addColorStop(i / 12, `hsl(${i * 30} 100% 50%)`)
-    g.beginPath(); g.arc(R, R, R - 1, 0, 7); g.arc(R, R, R - T, 0, 7, true); g.fillStyle = c; g.fill()
+    g.beginPath(); g.arc(R, R, R - 1, 0, Math.PI * 2); g.closePath(); g.moveTo(R + R - T, R); g.arc(R, R, R - T, 0, Math.PI * 2); g.fillStyle = c; g.fill('evenodd')
     const x = R - S / 2, a = g.createLinearGradient(x, 0, x + S, 0), b = g.createLinearGradient(0, x, 0, x + S)
     a.addColorStop(0, '#fff'); a.addColorStop(1, `hsl(${hsv[0]} 100% 50%)`); g.fillStyle = a; g.beginPath(); g.roundRect(x, x, S, S, 6); g.fill()
     b.addColorStop(0, 'rgba(0,0,0,0)'); b.addColorStop(1, '#000'); g.fillStyle = b; g.fill()

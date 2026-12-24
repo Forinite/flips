@@ -39,13 +39,15 @@ export interface State {
   drawer: 'none' | 'side' | 'library'; library: boolean; board: boolean; tour: number
   /** Lets the anchor point be dragged; off by default so grabbing the middle of something moves it. */
   anchorEdit: boolean
+  /** Phone layout: which bottom sheet or palette popover is open, and whether taps add to the selection. */
+  sheet: string | null; pop: string | null; multi: boolean
   fullscreen: boolean; textEdit: ID | null
 }
 export const useStore = create<State>()(() => ({
   screen: 'loading', project: null, path: [], frame: 0, active: {}, selClips: [], selTracks: [], focus: 'none', tool: 'brush',
   mirror: { v: false, h: false, x: 0, y: 0 }, ruler: { on: false, kind: 'line', x: 0, y: 0, angle: 0, rx: 200, ry: 200 },
   view: { z: 1, x: 0, y: 0 }, playing: false, range: null, selection: null, floating: 0, tick: 0, undoLabel: null, redoLabel: null,
-  save: 'saved', savedAt: 0, dialog: null, menu: null, toasts: [], busy: null, drawer: 'none', library: false, board: false, tour: 0, anchorEdit: false, fullscreen: false, textEdit: null,
+  save: 'saved', savedAt: 0, dialog: null, menu: null, toasts: [], busy: null, drawer: 'none', library: false, board: false, tour: 0, anchorEdit: false, sheet: null, pop: null, multi: false, fullscreen: false, textEdit: null,
 }))
 export const get = useStore.getState
 export const set = useStore.setState

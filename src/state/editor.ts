@@ -154,7 +154,7 @@ export function show(p: Project, frame = 0) {
   player.stop(true); frames.clear(); history.reset()
   set({
     project: p, path: [{ compId: p.rootId, clipId: null }], frame, active: {}, selClips: [], selTracks: [], focus: 'none', screen: 'editor', playing: false, range: null,
-    selection: null, floating: 0, undoLabel: null, redoLabel: null, save: 'saved', savedAt: Date.now(), dialog: null, drawer: 'none', board: false,
+    selection: null, floating: 0, undoLabel: null, redoLabel: null, save: 'saved', savedAt: Date.now(), dialog: null, drawer: 'none', board: false, sheet: null, pop: null, multi: false,
     mirror: { v: false, h: false, x: p.width / 2, y: p.height / 2 }, ruler: { on: false, kind: 'line', x: p.width / 2, y: p.height / 2, angle: 0, rx: p.width / 4, ry: p.width / 4 },
   })
   for (const t of Object.values(p.comps)) for (const k of t.tracks) for (const c of k.clips) if (c.text) void loadFont(c.text).then(() => { frames.clear(); repaint() })
@@ -685,6 +685,23 @@ export async function deletePixels(label = 'Delete selection') {
 }
 
 /* ---------- project settings ---------- */
+const isBackdrop = (t: Track) => t.kind === 'image' && t.locked && t.name === 'Background'
+export const backdrop = () => project().comps[project().rootId].tracks.find(isBackdrop) ?? null
+/** Puts a picture behind everything for the whole animation, or removes it. */
+export async function setBackdrop(blob: Blob | null) {
+  settle()
+  let m: MediaMeta | null = null
+  if (blob) { m = await media.add(blob, 'Background', 'image'); await DB.putMedia(m.id, blob) }
+  const p = project(), root = p.comps[p.rootId], tracks = root.tracks.filter(t => !isBackdrop(t))
+  if (!m && tracks.length === root.tracks.length) return
+  if (m) {
+    const k = Math.max(p.width / m.width!, p.height / m.height!), w = m.width!, h = m.height!
+    tracks.unshift({ ...newTrack('image', 'Background', [newClip('image', 0, 1, { mediaId: m.id, tf: { x: (p.width - w) / 2, y: (p.height - h) / 2, sx: k, sy: k, rot: 0, ax: w / 2, ay: h / 2 } })]), locked: true, holdLast: true })
+  }
+  const act = activeTrack()?.id
+  commit('Change background', setComp({ ...p, ...(m ? { media: { ...p.media, [m.id]: m } } : {}) }, { ...root, tracks }))
+  if (act) set(s => ({ active: { ...s.active, [root.id]: act } }))
+}
 export function setProject(patch: Partial<Project>, label = 'Change project settings', key?: string) { commit(label, { ...project(), ...patch }, { key }) }
 /** Changing the frame rate keeps drawings on their frames; sound and video keep their real-time length. */
 export function setFps(fps: number) {

@@ -19,7 +19,7 @@ import { stage } from './stage'
 
 /* ---------- brush ---------- */
 const samples = new Map<string, OffscreenCanvas>()
-function sample(b: Brush): OffscreenCanvas {
+export function sample(b: Brush): OffscreenCanvas {
   const key = JSON.stringify({ ...b, size: 0 })
   let c = samples.get(key)
   if (!c) {
@@ -29,10 +29,10 @@ function sample(b: Brush): OffscreenCanvas {
   }
   return c
 }
-function BrushList({ value, onPick, list }: { value: string; onPick: (id: string) => void; list: Brush[] }) {
+export function BrushList({ value, onPick, list }: { value: string; onPick: (id: string) => void; list: Brush[] }) {
   return <div className="brushes" role="listbox" aria-label="Brushes">{list.map(b => <button type="button" role="option" aria-selected={b.id === value} key={b.id} className={b.id === value ? 'on' : ''} onMouseDown={e => e.preventDefault()} onClick={() => onPick(b.id)}><Bitmap w={216} h={40} deps={[b]} draw={g => g.drawImage(sample(b), 0, 0)} /><span>{b.name}</span></button>)}</div>
 }
-function BrushProps({ kind }: { kind: 'brush' | 'pencil' | 'eraser' }) {
+export function BrushProps({ kind }: { kind: 'brush' | 'pencil' | 'eraser' }) {
   const p = usePrefs(), id = kind === 'brush' ? p.brushId : kind === 'pencil' ? p.pencilId : p.eraserId, b = brushById(id, p), [more, setMore] = useState(false)
   const up = (x: Partial<Brush>) => editBrush(id, x), custom = p.customBrushes.some(x => x.id === id)
   const list = (kind === 'pencil' ? BRUSHES.filter(x => ['pencil', 'sketch', 'pixel'].includes(x.id)) : [...BRUSHES, ...p.customBrushes]).map(x => brushById(x.id, p))
@@ -67,7 +67,7 @@ function MirrorRuler() {
     {r.on && <><h4>Ruler</h4><Seg label="Ruler shape" value={r.kind} options={[{ id: 'line', label: 'Straight' }, { id: 'ellipse', label: 'Ellipse' }]} onChange={kind => set({ ruler: { ...r, kind } })} /><Slider label="Angle" value={Math.round(r.angle * 180 / Math.PI)} min={-180} max={180} step={1} unit="°" onChange={a => set({ ruler: { ...r, angle: a * Math.PI / 180 } })} /><p className="hint">Draw close to the edge and the line follows it. Drag the square to move it and the round handle to turn it.</p></>}
   </div>
 }
-function ToolProps() {
+export function ToolProps() {
   const t = useStore(s => s.tool), p = usePrefs(), sel = useStore(s => s.selection)
   let body: ReactNode = null
   if (t === 'brush' || t === 'pencil' || t === 'eraser') body = <BrushProps kind={t} />
@@ -86,7 +86,7 @@ const RectIcon = ({ size = 16 }) => <svg width={size} height={size} viewBox="0 0
 const EllipseIcon = ({ size = 16 }) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75"><ellipse cx="12" cy="12" rx="10" ry="6" /></svg>
 const toolNames: Record<string, string> = { brush: 'Brush', pencil: 'Pencil', eraser: 'Eraser', fill: 'Fill', lasso: 'Select', move: 'Move', perspective: 'Perspective', text: 'Text', eyedropper: 'Eyedropper', blur: 'Blur', smudge: 'Smudge', shape: 'Shapes', hand: 'Pan' }
 
-function SelectProps({ has }: { has: boolean }) {
+export function SelectProps({ has }: { has: boolean }) {
   const p = usePrefs(), [op, setOp] = useState(stage?.op ?? 'replace')
   useStore(s => s.floating)
   return <>
@@ -157,7 +157,7 @@ function ClipProps({ clip, track }: { clip: Clip; track: Track }) {
     {track.locked && <p className="hint">This layer is locked.</p>}
   </>
 }
-function Selected() {
+export function Selected() {
   const ids = useStore(s => s.selClips); useStore(s => s.project); useStore(s => s.path)
   if (ids.length > 1) return <><div className="item-head"><b>{ids.length} clips selected</b></div><div className="grid2"><Button onClick={() => E.duplicateFrames()}>Duplicate</Button><Button onClick={E.groupSelection}>Group</Button><Button onClick={() => void E.copy()}>Copy</Button><Button danger onClick={() => void import('./menus').then(m => m.deleteSelection())}>Delete</Button></div></>
   const f = ids[0] ? findClip(E.comp(), ids[0]) : null
@@ -165,14 +165,13 @@ function Selected() {
 }
 
 /* ---------- layers ---------- */
-const KIND = { draw: Pencil, image: ImageI, video: Video, audio: Volume2, group: Folder, text: Type }
-function Thumb({ t }: { t: Track }) {
+export const KIND = { draw: Pencil, image: ImageI, video: Video, audio: Volume2, group: Folder, text: Type }
+export function Thumb({ t }: { t: Track }) {
   const f = useStore(s => s.frame), tick = useStore(s => s.tick), p = useStore(s => s.project)!, playing = useStore(s => s.playing), [n, bump] = useState(0), c = shownClip(t, f, E.length())
   useEffect(() => { let live = true; if (c?.celId && !E.cels.peek(c.celId)) void E.cels.ensure(c.celId).then(() => live && bump(x => x + 1)); return () => { live = false } }, [c?.celId, tick])
   return <Bitmap className="lthumb" w={64} h={40} deps={[c, playing ? 0 : tick, p, n]} draw={(g, W, H) => {
-    if (!c) return
     const k = Math.min(W / p.width, H / p.height), w = p.width * k, h = p.height * k
-    g.fillStyle = '#f6f3ec'; g.fillRect((W - w) / 2, (H - h) / 2, w, h); g.save(); g.beginPath(); g.rect((W - w) / 2, (H - h) / 2, w, h); g.clip()
+    g.fillStyle = '#f6f3ec'; g.fillRect((W - w) / 2, (H - h) / 2, w, h); if (!c) return; g.save(); g.beginPath(); g.rect((W - w) / 2, (H - h) / 2, w, h); g.clip()
     const s = new OffscreenCanvas(W, H), q = s.getContext('2d') as any
     E.renderer.comp(q, W, H, new DOMMatrix([k, 0, 0, k, (W - w) / 2, (H - h) / 2]), p, { id: 'thumb', name: '', tracks: [{ ...t, visible: true, opacity: 1, clipping: false, blend: 'normal' }] }, f); g.drawImage(s, 0, 0); g.restore()
   }} />
@@ -193,13 +192,13 @@ function LayerRow({ t, index }: { t: Track; index: number }) {
     </div>
   )
 }
-function EffectProps({ t }: { t: Track }) {
+export function EffectProps({ t }: { t: Track }) {
   const [open, setOpen] = useState(false), f = t.fx, up = (x: Partial<Effects>) => E.setFx(t.id, x), n = Object.entries(f).filter(([k, v]) => v && !k.endsWith('Color')).length
   const col = (k: 'glowColor' | 'outlineColor' | 'shadowColor', d: string, label: string) => <div className="row"><span>{label}</span><input type="color" aria-label={label} value={f[k] ?? d} onChange={e => up({ [k]: e.target.value })} /></div>
   return <><button type="button" className="more" aria-expanded={open} onClick={() => setOpen(!open)}><ChevronDown size={14} className={open ? '' : 'turn'} /><Sparkles size={14} />Effects{n > 0 && <em>{n}</em>}</button>
     {open && <div className="sub"><Slider label="Blur" value={f.blur ?? 0} max={100} step={1} unit="px" onChange={v => up({ blur: v })} /><Slider label="Glow" value={f.glow ?? 0} max={120} step={1} unit="px" onChange={v => up({ glow: v })} />{!!f.glow && col('glowColor', '#ffd27a', 'Glow color')}<Slider label="Outline" value={f.outline ?? 0} max={40} step={1} unit="px" onChange={v => up({ outline: v })} />{!!f.outline && col('outlineColor', '#ffffff', 'Outline color')}<Slider label="Shadow" value={f.shadow ?? 0} max={80} step={1} unit="px" onChange={v => up({ shadow: v })} />{!!f.shadow && col('shadowColor', '#000000', 'Shadow color')}<Slider label="Pixelate" value={f.pixelate ?? 0} max={64} step={1} unit="px" onChange={v => up({ pixelate: v })} /><Slider label="Hue" value={f.hue ?? 0} min={-180} max={180} step={1} unit="°" onChange={v => up({ hue: v })} /><Slider label="Saturation" value={f.saturation ?? 0} min={-100} max={100} step={1} unit="%" onChange={v => up({ saturation: v })} /><Slider label="Brightness" value={f.brightness ?? 0} min={-100} max={100} step={1} unit="%" onChange={v => up({ brightness: v })} /><Slider label="Contrast" value={f.contrast ?? 0} min={-100} max={100} step={1} unit="%" onChange={v => up({ contrast: v })} />{n > 0 && <Button onClick={() => E.setTrack(t.id, { fx: {} }, 'Remove effects')}>Remove all effects</Button>}</div>}</>
 }
-function Layers() {
+export function Layers() {
   useStore(s => s.project); useStore(s => s.active); useStore(s => s.path)
   const sel = useStore(s => s.selTracks), c = E.comp(), t = E.activeTrack(), list = c.tracks.map((t, i) => ({ t, i })).filter(x => x.t.kind !== 'audio').reverse()
   return <>
